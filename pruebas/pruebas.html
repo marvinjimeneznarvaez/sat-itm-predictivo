@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAT-ITM · Pruebas de la aplicación</title>
+<link rel="stylesheet" href="../css/estilos.css">
+<style>
+  body { padding: 24px 32px; background: #F7F8FA; }
+  .caso { display: grid; grid-template-columns: 70px 1fr auto; gap: 12px;
+          padding: 6px 10px; border-bottom: 1px solid #DFE3E8; align-items: baseline;
+          font-size: 13px; }
+  .caso--ok   { background: #E4F2EE; }
+  .caso--fallo{ background: #FCEFE6; }
+  .marca { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .marca--ok    { color: #006B4F; }
+  .marca--fallo { color: #D55E00; }
+  .detalle { color: #5A6472; font-family: Consolas, monospace; font-size: 12px; }
+  .grupo { margin: 24px 0 8px; font-size: 15px; font-weight: 700; color: #0C215B;
+           border-bottom: 2px solid #0C215B; padding-bottom: 4px; }
+  #marcador { position: sticky; top: 0; background: #0C215B; color: #fff;
+              padding: 14px 18px; border-radius: 6px; font-size: 18px; font-weight: 700;
+              margin-bottom: 18px; z-index: 10; }
+</style>
+</head>
+<body>
+
+<h1>Pruebas de la aplicación SAT-ITM</h1>
+<p style="max-width:80ch;color:#5A6472">
+  Prueban las funciones puras del motor de calculo, del formato, de las tablas y del CSV,
+  y despues hacen una prueba de integracion contra los datos publicados.
+  <b>Ningun caso usa datos reales de estudiantes:</b> los datos de las pruebas unitarias son
+  sinteticos, escritos a mano en este archivo.
+  Abra esta pagina servida por HTTP, igual que la aplicacion.
+</p>
+
+<div id="marcador">Ejecutando…</div>
+<div id="resultados"></div>
+
+<script src="../js/datos.js"></script>
+<script src="../js/tema.js"></script>
+<script src="../js/ui.js"></script>
+<script src="../js/filtros.js"></script>
+<script src="../js/tablas.js"></script>
+<script src="../js/graficos.js"></script>
+<script src="../js/prediccion.js"></script>
+<script>
+(function () {
+  'use strict';
+  var pasadas = 0, fallidas = 0;
+  var res = document.getElementById('resultados');
+
+  function grupo(nombre) {
+    var d = document.createElement('div');
+    d.className = 'grupo'; d.textContent = nombre; res.appendChild(d);
+  }
+  function caso(nombre, fn) {
+    var ok = false, detalle = '';
+    try { detalle = fn(); ok = true; }
+    catch (e) { detalle = e.message; ok = false; }
+    ok ? pasadas++ : fallidas++;
+    var d = document.createElement('div');
+    d.className = 'caso ' + (ok ? 'caso--ok' : 'caso--fallo');
+    d.innerHTML = '<span class="marca marca--' + (ok ? 'ok' : 'fallo') + '">' +
+      (ok ? 'PASA' : 'FALLA') + '</span><span>' + nombre +
+      '</span><span class="detalle">' + (detalle || '') + '</span>';
+    res.appendChild(d);
+  }
+  function igual(a, b, msg) {
+    if (a !== b) throw new Error((msg || '') + ' esperado ' + JSON.stringify(b) + ', obtenido ' + JSON.stringify(a));
+    return 'valor = ' + JSON.stringify(a);
+  }
+  function cerca(a, b, tol, msg) {
+    tol = tol === undefined ? 1e-9 : tol;
+    if (a === null || Math.abs(a - b) > tol) {
+      throw new Error((msg || '') + ' esperado ' + b + ' ± ' + tol + ', obtenido ' + a);
+    }
+    return 'valor = ' + (typeof a === 'number' ? a.toFixed(4) : a);
+  }
+  function cierto(c, msg) { if (!c) throw new Error(msg || 'condicion falsa'); return 'si'; }
+
+  /* ===================================================================
+     Datos sinteticos de prueba. Inventados, no proceden de ningun registro.
+     =================================================================== */
+  var META = SAT.normalizaMeta({
+    version: 'prueba', periodos: ['2024-01', '2024-02', '2025-01'],
+    facultades: [{ id: 'FA', nombre: 'Facultad A' }, { id: 'FB', nombre: 'Facultad B' }],
+    programas: [
+      { id: 'P1', nombre: 'Programa 1', facultad: 0, nivel_formacion: 'Tecnologia' },
+      { id: 'P2', nombre: 'Programa 2', facultad: 1, nivel_formacion: 'Programa profesional' },
+      { id: '__suprimido__', nombre: 'Suprimido', facultad: 1, nivel_formacion: '(sin dato)' }
+    ],
+    modalidades: ['Presencial', 'Virtual'],
+    niveles: [1, 2, 3],
+    estados: ['MATRICULADO', 'AUSENTE', 'DESERTOR', 'REINGRESO', 'GRADUADO',
+              'EGRESADO_NO_GRADUADO', 'RIESGO_COMPETITIVO', 'SALIDA_INSTITUCIONAL',
+              'CENSURADO', 'NO_ETIQUETABLE'],
+    metodologias: [
+      { id: 'itm', nombre: 'ITM', estados_evento: ['AUSENTE'], desplazamiento_denominador: 0 },
+      { id: 'itm_desercion_anual', nombre: 'Tabla ITM', estados_evento: ['DESERTOR'], desplazamiento_denominador: 0 },
+      { id: 'spadies', nombre: 'SPADIES', estados_evento: ['DESERTOR'], desplazamiento_denominador: 0 }
+    ],
+    metodologias_en_filtro: ['itm', 'spadies'],
+    tratamientos: [
+      { id: 'fin_pensum', etiqueta: 'Fin de pensum',
+        opciones: ['excluir', 'incluir_denominador', 'incluir_ambos'], defecto: 'excluir' },
+      { id: 'bajo_rendimiento', etiqueta: 'Bajo rendimiento',
+        opciones: ['riesgo_competitivo', 'contar_desertor'], defecto: 'riesgo_competitivo' },
+      { id: 'suspension', etiqueta: 'Suspension',
+        opciones: ['permanece', 'contar_desertor'], defecto: 'permanece' },
+      { id: 'graduados', etiqueta: 'Graduados', opciones: ['excluir', 'incluir'], defecto: 'excluir' }
+    ],
+    indices: { suprimido_programa: 2 },
+    suprimido_umbral: 5
+  });
+
+  // metodologia, periodo, facultad, programa, modalidad, nivel, estado, n
+  var FILAS = [
+    [0, 0, 0, 0, 0, 0, 0, 800], [0, 0, 0, 0, 0, 0, 1, 200],
+    [0, 0, 1, 1, 1, 1, 0, 400], [0, 0, 1, 1, 1, 1, 1,  50],
+    [0, 1, 0, 0, 0, 0, 0, 900], [0, 1, 0, 0, 0, 0, 1, 100],
+    [0, 1, 1, 1, 1, 1, 0, 300], [0, 1, 1, 1, 1, 1, 1,  60],
+    [0, 2, 0, 0, 0, 0, 0, 100], [0, 2, 0, 0, 0, 0, 1,  20],
+    // Celdas suprimidas: centinelas en facultad, modalidad y nivel.
+    [0, 0, -1, 2, -1, -1, 1, 7],
+    // Particion spadies: desertores, con censura en el ultimo periodo.
+    [2, 0, 0, 0, 0, 0, 0, 900], [2, 0, 0, 0, 0, 0, 2, 100],
+    [2, 2, 0, 0, 0, 0, 0, 500], [2, 2, 0, 0, 0, 0, 8, 120],
+    // Otros estados, para los tratamientos.
+    [0, 0, 0, 0, 0, 1, 4, 40],  // GRADUADO
+    [0, 0, 0, 0, 0, 1, 5, 30],  // EGRESADO_NO_GRADUADO (fin de pensum)
+    [0, 0, 0, 0, 0, 1, 6, 25],  // RIESGO_COMPETITIVO
+    [0, 0, 0, 0, 0, 1, 7, 15]   // SALIDA_INSTITUCIONAL
+  ];
+  var HECHOS = { columnas: ['metodologia', 'periodo', 'facultad', 'programa', 'modalidad', 'nivel', 'estado', 'n'],
+    metodologia: [], periodo: [], facultad: [], programa: [], modalidad: [], nivel: [], estado: [], n: [] };
+  FILAS.forEach(function (f) {
+    HECHOS.metodologia.push(f[0]); HECHOS.periodo.push(f[1]); HECHOS.facultad.push(f[2]);
+    HECHOS.programa.push(f[3]); HECHOS.modalidad.push(f[4]); HECHOS.nivel.push(f[5]);
+    HECHOS.estado.push(f[6]); HECHOS.n.push(f[7]);
+  });
+
+  function nuevoEstado(cambios) {
+    var e = { meta: META, hechos: HECHOS, socio: { dimensiones: {}, cubos: {} } };
+    e.idx = SAT.indexa(META, HECHOS);
+    e.filtros = SAT.filtros.filtrosIniciales(META);
+    e.filtros.p0 = 0; e.filtros.p1 = META.periodos.length - 1;
+    Object.keys(cambios || {}).forEach(function (k) { e.filtros[k] = cambios[k]; });
+    SAT.filtros.recalcularDerivados(e);
+    return e;
+  }
+  function totalVentana(e, agr) {
+    var r = SAT.rollup(e, agr || 'ninguna');
+    var num = 0, den = 0;
+    for (var p = e.filtros.p0; p <= e.filtros.p1; p++) { num += r.num[0][p]; den += r.den[0][p]; }
+    return { num: num, den: den, tasa: SAT.tasa(num, den), r: r };
+  }
+
+  /* =================================================================== */
+  grupo('1 · Roles de estado segun fenomeno, metodologia y tratamientos');
+
+  caso('El evento lo declara la metodologia: ITM cuenta AUSENTE', function () {
+    var r = SAT.rolesEstados('ausentismo', {}, META.metodologias[0]);
+    cierto(r.AUSENTE.evento, 'AUSENTE deberia ser evento');
+    return igual(r.DESERTOR.evento, false, 'DESERTOR no es evento en ITM:');
+  });
+
+  caso('SPADIES cuenta DESERTOR y no AUSENTE', function () {
+    var r = SAT.rolesEstados('desercion', {}, META.metodologias[2]);
+    cierto(r.DESERTOR.evento, 'DESERTOR deberia ser evento');
+    return igual(r.AUSENTE.evento, false, 'AUSENTE no es evento en SPADIES:');
+  });
+
+  caso('CENSURADO queda fuera del numerador y del denominador', function () {
+    var r = SAT.rolesEstados('ausentismo', {}, META.metodologias[0]);
+    igual(r.CENSURADO.evento, false);
+    return igual(r.CENSURADO.denominador, false);
+  });
+
+  caso('NO_ETIQUETABLE permanece en el denominador', function () {
+    var r = SAT.rolesEstados('ausentismo', {}, META.metodologias[0]);
+    igual(r.NO_ETIQUETABLE.evento, false);
+    return igual(r.NO_ETIQUETABLE.denominador, true);
+  });
+
+  caso('Graduados: por defecto fuera del denominador, dentro si se pide', function () {
+    igual(SAT.rolesEstados('ausentismo', { graduados: 'excluir' }, META.metodologias[0]).GRADUADO.denominador, false);
+    return igual(SAT.rolesEstados('ausentismo', { graduados: 'incluir' }, META.metodologias[0]).GRADUADO.denominador, true);
+  });
+
+  caso('Fin de pensum: los tres tratamientos dan tres roles distintos', function () {
+    var a = SAT.rolesEstados('ausentismo', { fin_pensum: 'excluir' }, META.metodologias[0]).EGRESADO_NO_GRADUADO;
+    var b = SAT.rolesEstados('ausentismo', { fin_pensum: 'incluir_denominador' }, META.metodologias[0]).EGRESADO_NO_GRADUADO;
+    var c = SAT.rolesEstados('ausentismo', { fin_pensum: 'incluir_ambos' }, META.metodologias[0]).EGRESADO_NO_GRADUADO;
+    cierto(!a.denominador && !a.evento, 'excluir deberia dejarlo fuera de ambos');
+    cierto(b.denominador && !b.evento, 'incluir_denominador solo en el denominador');
+    cierto(c.denominador && c.evento, 'incluir_ambos en los dos');
+    return 'excluir / solo denominador / ambos';
+  });
+
+  caso('Bajo rendimiento: contar_desertor lo convierte en evento', function () {
+    igual(SAT.rolesEstados('desercion', { bajo_rendimiento: 'riesgo_competitivo' }, META.metodologias[2]).RIESGO_COMPETITIVO.evento, false);
+    return igual(SAT.rolesEstados('desercion', { bajo_rendimiento: 'contar_desertor' }, META.metodologias[2]).RIESGO_COMPETITIVO.evento, true);
+  });
+
+  caso('Permanencia es el complemento exacto del evento dentro del denominador', function () {
+    var a = SAT.rolesEstados('ausentismo', {}, META.metodologias[0]);
+    var p = SAT.rolesEstados('permanencia', {}, META.metodologias[0]);
+    var mal = META.estados.filter(function (e) {
+      return a[e].denominador && (p[e].evento === a[e].evento);
+    });
+    return igual(mal.length, 0, 'estados mal complementados: ' + mal.join(','));
+  });
+
+  /* =================================================================== */
+  grupo('2 · Seleccion de metodologia en el filtro');
+
+  caso('El selector solo ofrece las de metodologias_en_filtro', function () {
+    var c = SAT.clasificaMetodologias(META);
+    igual(c.ausentismo.join(','), 'itm');
+    return igual(c.desercion.join(','), 'spadies', 'itm_desercion_anual no debe estar en el selector:');
+  });
+
+  caso('La comparacion si incluye las tres metodologias publicadas', function () {
+    return igual(SAT.todasLasMetodologias(META).length, 3);
+  });
+
+  caso('El selector ofrece las dos metodologias, no una por fenomeno', function () {
+    var c = SAT.clasificaMetodologias(META);
+    return igual(c.ausentismo.concat(c.desercion).join(','), 'itm,spadies');
+  });
+
+  caso('Elegir ITM lleva el fenomeno a Ausentismo', function () {
+    return igual(SAT.filtros.fenomenoDe(META, 'itm', 'desercion'), 'ausentismo');
+  });
+
+  caso('Elegir SPADIES lleva el fenomeno a Desercion', function () {
+    igual(SAT.filtros.fenomenoDe(META, 'spadies', 'ausentismo'), 'desercion');
+    return igual(SAT.filtros.fenomenoDe(META, 'spadies', 'permanencia'), 'desercion');
+  });
+
+  caso('Elegir ITM desde Permanencia respeta Permanencia', function () {
+    return igual(SAT.filtros.fenomenoDe(META, 'itm', 'permanencia'), 'permanencia');
+  });
+
+  caso('Cambiar de fenomeno resincroniza la metodologia activa', function () {
+    igual(SAT.particionPara(META, 'desercion', 'itm'), 'spadies', 'itm no vale para desercion:');
+    return igual(SAT.particionPara(META, 'ausentismo', 'spadies'), 'itm', 'spadies no vale para ausentismo:');
+  });
+
+  caso('Ausentismo y permanencia leen la particion del ausentismo', function () {
+    igual(SAT.particionPara(META, 'ausentismo', 'spadies'), 'itm');
+    return igual(SAT.particionPara(META, 'permanencia', 'spadies'), 'itm');
+  });
+
+  caso('Una metodologia forzada se puede leer aunque no este en el selector', function () {
+    return igual(SAT.particionPara(META, 'desercion', 'spadies', 'itm_desercion_anual'), 'itm_desercion_anual');
+  });
+
+  /* =================================================================== */
+  grupo('3 · Rollup: filtra por metodologia antes de sumar');
+
+  caso('Prueba de humo: no se mezclan las particiones', function () {
+    var e = nuevoEstado({ fenomeno: 'ausentismo' });
+    var t = totalVentana(e);
+    // Particion ITM: matriculados 800+400+900+300+100 = 2500; ausentes 200+50+100+60+20 = 430;
+    // riesgo 25 y salida 15 en el denominador; graduado y fin de pensum fuera.
+    // Sin filtro de dimension, los 7 ausentes de la celda suprimida SI cuentan.
+    igual(t.num, 430 + 7, 'numerador con los suprimidos:');
+    igual(t.den, 2500 + 430 + 25 + 15 + 7, 'denominador con los suprimidos:');
+    return cerca(t.tasa, 100 * 437 / 2977, 1e-9);
+  });
+
+  caso('Sin filtro, los grupos no publicables cuentan en el total', function () {
+    var r = SAT.rollup(nuevoEstado({ fenomeno: 'ausentismo' }), 'ninguna');
+    igual(r.suprimidas, 7, 'incluidos en el total:');
+    return igual(r.suprimidasFuera, 0, 'ninguno queda fuera sin filtros:');
+  });
+
+  caso('La particion SPADIES da otro numero con los mismos filtros', function () {
+    var e = nuevoEstado({ fenomeno: 'desercion', metodologia: 'spadies' });
+    var t = totalVentana(e);
+    igual(t.num, 100, 'desertores:');
+    return igual(t.den, 900 + 100 + 500, 'base (el censurado queda fuera):');
+  });
+
+  caso('Las celdas suprimidas suman al total pero no son una categoria', function () {
+    var e = nuevoEstado({ fenomeno: 'ausentismo' });
+    var r = SAT.rollup(e, 'facultad');
+    cierto(r.claves.indexOf('__no_publicable__') >= 0, 'deberia existir la categoria centinela');
+    var i = r.claves.indexOf('__no_publicable__');
+    igual(r.categorias[i], SAT.ETIQUETA_NO_PUBLICABLE, 'etiqueta legible:');
+    var mal = r.claves.filter(function (c) { return c === '-1' || c === -1; });
+    return igual(mal.length, 0, 'no debe aparecer una facultad «-1»:');
+  });
+
+  caso('Las facultades reales suman el total menos lo suprimido', function () {
+    var e = nuevoEstado({ fenomeno: 'ausentismo' });
+    var r = SAT.rollup(e, 'facultad');
+    var num = 0;
+    r.num.forEach(function (fila) { for (var p = 0; p < fila.length; p++) num += fila[p]; });
+    return igual(num, 430 + 7, 'incluye los 7 ausentes de la celda suprimida:');
+  });
+
+  caso('Filtrar por nivel excluye las celdas suprimidas (nivel -1)', function () {
+    var e = nuevoEstado({ fenomeno: 'ausentismo', niveles: [0] });
+    var t = totalVentana(e);
+    // Ausentes de nivel 1: 200 + 100 + 20. Los 7 suprimidos no tienen nivel y salen.
+    igual(t.num, 320, 'ausentes del nivel 1:');
+    return igual(t.r.suprimidasFuera, 7, 'suprimidos informados como excluidos:');
+  });
+
+  caso('Filtrar por modalidad Presencial deja solo el programa 1', function () {
+    var e = nuevoEstado({ fenomeno: 'ausentismo', modalidades: [0] });
+    var t = totalVentana(e);
+    return igual(t.num, 200 + 100 + 20, 'ausentes de la modalidad presencial:');
+  });
+
+  caso('Filtrar por una facultad restringe los programas', function () {
+    var e = nuevoEstado({ fenomeno: 'ausentismo', nivelAgregacion: 'una_facultad', facultadSel: 'FB' });
+    var t = totalVentana(e);
+    return igual(t.num, 50 + 60, 'solo el programa de la facultad B:');
+  });
+
+  caso('Con filtro de facultad, lo no publicable NO se suma a esa facultad', function () {
+    // El programa centinela figura en la facultad B. Si se contase, daria 117
+    // e inflaria esa facultad con estudiantes que podrian ser de cualquier otra.
+    var e = nuevoEstado({ fenomeno: 'ausentismo', nivelAgregacion: 'una_facultad', facultadSel: 'FB' });
+    var t = totalVentana(e);
+    igual(t.num, 110, 'no debe incluir los 7 ocultos:');
+    igual(t.r.suprimidas, 0, 'no se cuentan como incluidos:');
+    return igual(t.r.suprimidasFuera, 7, 'se informan como excluidos:');
+  });
+
+  caso('Comparar facultades no es un filtro: los no publicables siguen contando', function () {
+    var e = nuevoEstado({ fenomeno: 'ausentismo', nivelAgregacion: 'por_facultad' });
+    var r = SAT.rollup(e, 'facultad');
+    igual(r.suprimidasFuera, 0, 'comparar no restringe la poblacion:');
+    return igual(r.suprimidas, 7, 'y los 7 aparecen en su categoria etiquetada:');
+  });
+
+  caso('Cambiar el tratamiento de graduados cambia el denominador', function () {
+    var a = totalVentana(nuevoEstado({ fenomeno: 'ausentismo' }));
+    var e = nuevoEstado({ fenomeno: 'ausentismo' });
+    e.filtros.tratamientos.graduados = 'incluir';
+    var b = totalVentana(e);
+    igual(b.den - a.den, 40, 'los 40 graduados entran al denominador:');
+    return cierto(b.tasa < a.tasa, 'incluirlos deberia bajar la tasa');
+  });
+
+  caso('Contar el bajo rendimiento como evento sube la tasa', function () {
+    var a = totalVentana(nuevoEstado({ fenomeno: 'desercion', metodologia: 'spadies' }));
+    var e = nuevoEstado({ fenomeno: 'desercion', metodologia: 'spadies' });
+    e.filtros.tratamientos.bajo_rendimiento = 'contar_desertor';
+    var b = totalVentana(e);
+    return cierto(b.num >= a.num, 'el numerador no deberia bajar');
+  });
+
+  /* =================================================================== */
+  grupo('4 · Tasas, censura y dato faltante');
+
+  caso('Sin denominador la tasa es null, nunca cero', function () {
+    igual(SAT.tasa(0, 0), null);
+    return igual(SAT.tasa(5, 0), null);
+  });
+
+  caso('Cero eventos con censurados = sin confirmar, no 0 %', function () {
+    igual(SAT.tasaConCensura(0, 1000, 120), null, 'con censura deberia ser null:');
+    return cerca(SAT.tasaConCensura(0, 1000, 0), 0, 1e-9, 'sin censura si es un cero real:');
+  });
+
+  caso('El ultimo periodo de SPADIES queda sin confirmar', function () {
+    var e = nuevoEstado({ fenomeno: 'desercion', metodologia: 'spadies' });
+    var r = SAT.rollup(e, 'ninguna');
+    var ultimo = META.periodos.length - 1;
+    igual(r.num[0][ultimo], 0, 'no hay desertores confirmados:');
+    cierto(r.cen[0][ultimo] > 0, 'deberia haber censurados');
+    return igual(SAT.tasaConCensura(r.num[0][ultimo], r.den[0][ultimo], r.cen[0][ultimo]), null);
+  });
+
+  caso('Margen de error de una proporcion', function () {
+    var me = SAT.margenError(500, 1000);
+    return cerca(me, 100 * 1.96 * Math.sqrt(0.25 / 1000), 1e-9);
+  });
+
+  caso('Los decimales se ajustan a la n: con n<30 no hay decimales', function () {
+    igual(SAT.decimalesSegunN(10), 0);
+    igual(SAT.decimalesSegunN(500), 1);
+    return igual(SAT.decimalesSegunN(50000), 2);
+  });
+
+  caso('El porcentaje se formatea con coma decimal', function () {
+    return igual(SAT.fmt.pct(21.5432, 1000), '21,5 %');
+  });
+
+  caso('Un valor nulo se muestra como raya, no como cero', function () {
+    igual(SAT.fmt.pct(null, 100), '—');
+    return igual(SAT.fmt.num(null), '—');
+  });
+
+  /* =================================================================== */
+  grupo('5 · Deteccion de atipicos y anomalias conocidas');
+
+  caso('Detecta el hundimiento de un punto en una serie estable', function () {
+    var v = [17.2, 17.5, 7.2, 17.1, 17.4, 17.3, 17.6, 17.0];
+    var a = SAT.atipicosRobustos(v, 3);
+    igual(a.length, 1, 'deberia detectar uno:');
+    return igual(a[0].indice, 2, 'el indice del valor hundido:');
+  });
+
+  caso('No marca atipicos donde no los hay', function () {
+    return igual(SAT.atipicosRobustos([10, 11, 10.5, 10.2, 10.8, 11.1, 10.4], 3).length, 0);
+  });
+
+  caso('La anomalia de 2022-02 solo aplica a SPADIES', function () {
+    igual(SAT.anomaliasAplicables(['2022-01', '2022-02'], 'spadies').length, 1);
+    return igual(SAT.anomaliasAplicables(['2022-01', '2022-02'], 'itm').length, 0);
+  });
+
+  /* =================================================================== */
+  grupo('6 · Tablas, contingencia y correlaciones');
+
+  caso('Contingencia: totales por fila y por columna', function () {
+    var c = SAT.tablas.contingencia([[10, 90], [30, 70]]);
+    igual(c.total, 200);
+    igual(c.totalFila[0], 100);
+    return igual(c.totalCol[0], 40);
+  });
+
+  caso('Contingencia: porcentajes por fila y por columna', function () {
+    var c = SAT.tablas.contingencia([[10, 90], [30, 70]]);
+    cerca(c.pctFila[0][0], 10, 1e-9, '% de fila:');
+    return cerca(c.pctCol[0][0], 25, 1e-9, '% de columna:');
+  });
+
+  caso('Independencia perfecta da ji cuadrado y V de Cramer nulos', function () {
+    var c = SAT.tablas.contingencia([[20, 80], [20, 80]]);
+    cerca(c.chi2, 0, 1e-9);
+    return cerca(c.v, 0, 1e-9);
+  });
+
+  caso('Pearson detecta una relacion lineal perfecta', function () {
+    return cerca(SAT.tablas.pearson([1, 2, 3, 4, 5], [2, 4, 6, 8, 10]), 1, 1e-9);
+  });
+
+  caso('Spearman detecta una relacion monotona no lineal', function () {
+    var r = SAT.tablas.spearman([1, 2, 3, 4, 5], [1, 4, 9, 16, 25]);
+    var p = SAT.tablas.pearson([1, 2, 3, 4, 5], [1, 4, 9, 16, 25]);
+    cerca(r, 1, 1e-9, 'Spearman deberia ser 1:');
+    return cierto(p < 1, 'Pearson deberia ser menor que 1, y vale ' + p.toFixed(4));
+  });
+
+  caso('Los rangos promedian los empates', function () {
+    return igual(SAT.tablas.rangos([10, 20, 20, 30]).join(','), '1,2.5,2.5,4');
+  });
+
+  caso('La lectura verbal de r es coherente con su signo', function () {
+    cierto(SAT.tablas.interpretaR(-0.62).indexOf('negativa') >= 0, 'deberia decir negativa');
+    return cierto(SAT.tablas.interpretaR(0.05).indexOf('nula') >= 0, 'deberia decir nula');
+  });
+
+  /* =================================================================== */
+  grupo('7 · CSV');
+
+  caso('Separador punto y coma y coma decimal, para Excel en Colombia', function () {
+    var csv = SAT.tablas.aCSV(['a', 'b'], [['x', 1.5]]);
+    return igual(csv, 'a;b\r\nx;1,5');
+  });
+
+  caso('Los textos con punto y coma o comillas van entrecomillados', function () {
+    var csv = SAT.tablas.aCSV(['a'], [['di "hola"; adios']]);
+    return igual(csv, 'a\r\n"di ""hola""; adios"');
+  });
+
+  caso('Un nulo se escribe como celda vacia, no como cero', function () {
+    return igual(SAT.tablas.aCSV(['a', 'b'], [[null, 0]]), 'a;b\r\n;0');
+  });
+
+  /* =================================================================== */
+  grupo('8 · Resumen de filtros y estado derivado');
+
+  caso('El resumen nombra el fenomeno, la metodologia y la ventana', function () {
+    var e = nuevoEstado({ fenomeno: 'ausentismo' });
+    var txt = SAT.filtros.textoResumen(META, e.filtros).replace(/<[^>]+>/g, '');
+    cierto(txt.indexOf('Ausentismo') >= 0, 'deberia nombrar el fenomeno');
+    cierto(txt.indexOf('2024-01') >= 0 && txt.indexOf('2025-01') >= 0, 'deberia nombrar la ventana');
+    return txt.slice(0, 70) + '…';
+  });
+
+  caso('Reiniciar devuelve los tratamientos a su valor por defecto', function () {
+    var f = SAT.filtros.filtrosIniciales(META);
+    igual(f.tratamientos.fin_pensum, 'excluir');
+    return igual(f.tratamientos.bajo_rendimiento, 'riesgo_competitivo');
+  });
+
+  caso('El atajo del nivel 1 apunta al indice correcto', function () {
+    return igual(SAT.filtros.indiceNivel1(META), 0, 'niveles = [1,2,3], asi que el nivel 1 es el indice 0:');
+  });
+
+  /* =================================================================== */
+  grupo('9 · Combinacion de resumenes numericos');
+
+  caso('La media combinada es la media ponderada por n', function () {
+    var ci = { n: 0, media: 1, de: 2, min: 3, q1: 4, mediana: 5, q3: 6, max: 7, p05: 8, p95: 9 };
+    var g = SAT.combinarResumenes([[100, 3.0, 0.5, 0, 2, 3, 4, 5, 1, 4.5],
+                                   [300, 4.0, 0.5, 0, 3, 4, 5, 5, 2, 4.8]], ci);
+    igual(g.n, 400);
+    return cerca(g.media, (100 * 3 + 300 * 4) / 400, 1e-9);
+  });
+
+  caso('La desviacion combinada recoge la variacion entre grupos', function () {
+    var ci = { n: 0, media: 1, de: 2, min: 3, q1: 4, mediana: 5, q3: 6, max: 7, p05: 8, p95: 9 };
+    var g = SAT.combinarResumenes([[100, 3.0, 0.5, 0, 2, 3, 4, 5, 1, 4.5],
+                                   [100, 5.0, 0.5, 0, 4, 5, 6, 7, 3, 6.5]], ci);
+    return cierto(g.de > 0.5, 'la desviacion combinada (' + g.de.toFixed(3) +
+      ') debe superar la de cada grupo');
+  });
+
+  caso('El reagrupado de histogramas conserva el total de casos', function () {
+    var ci = { bordes: 0, conteos: 1 };
+    var c = SAT.combinarHistogramas([[[0, 1, 2], [10, 30]], [[1, 2, 3], [20, 40]]], ci);
+    var tot = c.conteos.reduce(function (a, b) { return a + b; }, 0);
+    return cerca(tot, 100, 1e-6);
+  });
+
+  /* =================================================================== */
+  grupo('11 · Simulador: evaluacion de arboles, combinacion lineal y calibracion');
+
+  var PR = SAT.prediccion;
+  // Modelo sintetico de 2 arboles, calculado a mano.
+  //   Arbol 1: x0 <= 3 -> izq (hoja 0,5); si no -> der (hoja -0,5). Faltante -> izq.
+  //   Arbol 2: x1 <= 1 -> izq (hoja -0,2); si no -> der (hoja 0,8). Faltante -> der.
+  var ARB = { tipo: 'arboles', base: -1, enlace: 'logit', calibracion: { x: [], y: [] },
+    umbrales: { rojo: 0.6, naranja: 0.4, amarillo: 0.2 },
+    variables: [{ id: 'x0', tipo: 'numerica', min: 0, max: 5, paso: 1, defecto: 4, editable: true },
+                { id: 'x1', tipo: 'numerica', min: 0, max: 3, paso: 1, defecto: 0, editable: true }],
+    arboles: [
+      { nodo: [0, 1, 2], variable: [0, -1, -1], umbral: [3, 0, 0], izq: [1, -1, -1], der: [2, -1, -1], valor: [0, 0.5, -0.5], nan_izq: [true, false, false] },
+      { nodo: [10, 11, 12], variable: [1, -1, -1], umbral: [1, 0, 0], izq: [11, -1, -1], der: [12, -1, -1], valor: [0, -0.2, 0.8], nan_izq: [false, false, false] }
+    ] };
+  function sigm(z) { return 1 / (1 + Math.exp(-z)); }
+
+  caso('Arboles: puntaje = base + hojas (x0=2, x1=0)', function () {
+    return cerca(PR.puntaje(ARB, { x0: 2, x1: 0 }), -1 + 0.5 - 0.2, 1e-12);
+  });
+  caso('Arboles: x <= umbral va a la izquierda (x0=3 exacto)', function () {
+    return cerca(PR.puntaje(ARB, { x0: 3, x1: 2 }), -1 + 0.5 + 0.8, 1e-12);
+  });
+  caso('Arboles: el valor faltante sigue nan_izq', function () {
+    // x0 faltante -> izq (0,5); x1 faltante -> der (0,8).
+    return cerca(PR.puntaje(ARB, { x0: null, x1: null }), -1 + 0.5 + 0.8, 1e-12);
+  });
+  caso('Arboles: los identificadores de nodo no tienen que empezar en 0', function () {
+    return cerca(PR.probabilidad(ARB, { x0: 5, x1: 3 }), sigm(-1 - 0.5 + 0.8), 1e-12);
+  });
+  caso('Sin calibracion, la probabilidad es la logistica del puntaje', function () {
+    return cerca(PR.probabilidad(ARB, {}), sigm(-1 - 0.5 - 0.2), 1e-12, 'perfil por defecto (x0=4, x1=0):');
+  });
+  caso('Calibracion: interpolacion lineal con recorte en los extremos', function () {
+    cerca(PR.interpolar(0.25, [0, 0.5, 1], [0, 0.4, 1]), 0.2, 1e-12, 'interior:');
+    cerca(PR.interpolar(-1, [0.1, 0.9], [0.05, 0.95]), 0.05, 1e-12, 'por debajo:');
+    return cerca(PR.interpolar(2, [0.1, 0.9], [0.05, 0.95]), 0.95, 1e-12, 'por encima:');
+  });
+  caso('Lineal: coeficientes numericos y por categoria', function () {
+    var LIN = { tipo: 'lineal', base: -1, enlace: 'logit', calibracion: { x: [], y: [] },
+      variables: [{ id: 'a', defecto: 0 }, { id: 'c', tipo: 'categorica', categorias: ['x', 'y'], defecto: 0 }],
+      coeficientes: { a: 0.5, c: { '1': 2 } } };
+    cerca(PR.probabilidad(LIN, { a: 2, c: 0 }), sigm(0), 1e-12, 'categoria sin coeficiente:');
+    return cerca(PR.probabilidad(LIN, { a: 2, c: 1 }), sigm(2), 1e-12, 'categoria con coeficiente:');
+  });
+  caso('Semaforo segun los umbrales del contrato', function () {
+    var u = ARB.umbrales;
+    igual(PR.semaforo(0.61, u), 'rojo'); igual(PR.semaforo(0.6, u), 'rojo');
+    igual(PR.semaforo(0.45, u), 'naranja'); igual(PR.semaforo(0.2, u), 'amarillo');
+    return igual(PR.semaforo(0.1, u), 'verde');
+  });
+  caso('Sensibilidad: recorre el rango y no cambia el perfil', function () {
+    var perfil = { x0: 4, x1: 0 };
+    var s = PR.sensibilidad(ARB, perfil);
+    igual(perfil.x0, 4, 'el perfil no se modifica:');
+    var x1 = s.filter(function (v) { return v.id === 'x1'; })[0];
+    cerca(x1.max, sigm(-1 - 0.5 + 0.8), 1e-12, 'maximo de x1:');
+    return cerca(x1.min, sigm(-1 - 0.5 - 0.2), 1e-12, 'minimo de x1:');
+  });
+
+  /* =================================================================== */
+  grupo('12 · Pronostico: coherencia del abanico y reconciliacion');
+
+  function serieAbanico(cambio) {
+    var b = { media: [10, 11], li80: [8, 8.5], ls80: [12, 13.5], li95: [7, 7], ls95: [13, 15] };
+    var t = { media: [20, 21], li80: [18, 18], ls80: [22, 24], li95: [16, 15], ls95: [24, 27] };
+    var s = { pronostico: { ausentes: b, tasa: t } };
+    if (cambio) cambio(s);
+    return s;
+  }
+  caso('Un abanico anidado no tiene problemas', function () {
+    return igual(PR.verificarAbanico(serieAbanico(), 2).length, 0);
+  });
+  caso('Detecta un intervalo del 80 % que no contiene la media', function () {
+    var p = PR.verificarAbanico(serieAbanico(function (s) { s.pronostico.ausentes.li80[1] = 12; }), 2);
+    return cierto(p.length === 1 && p[0].indexOf('no anidados') >= 0, 'deberia detectar 1 problema: ' + p.join('; '));
+  });
+  caso('Detecta un 95 % mas estrecho que el 80 %', function () {
+    var p = PR.verificarAbanico(serieAbanico(function (s) { s.pronostico.tasa.ls95[0] = 21; }), 2);
+    return cierto(p.length >= 1, 'deberia detectarlo');
+  });
+  caso('Detecta longitudes distintas del horizonte y limites negativos', function () {
+    igual(PR.verificarAbanico(serieAbanico(), 3).length, 2, 'una por cantidad:');
+    var p = PR.verificarAbanico(serieAbanico(function (s) { s.pronostico.ausentes.li95[0] = -1; }), 2);
+    return cierto(p.join(' ').indexOf('negativo') >= 0, 'deberia detectar el negativo');
+  });
+  caso('Reconciliacion: detecta facultades que no suman el total', function () {
+    function sr(nivel, id, m) {
+      var x = { media: m, li80: m, ls80: m, li95: m, ls95: m };
+      var o = { nivel: nivel, id: id, etiqueta: nivel + id, pronostico: { ausentes: x, tasa: x } };
+      if (nivel === 'programa') o.facultad = 0;
+      return o;
+    }
+    var ok = { horizonte: ['a'], series: [sr('institucional', 'ITM', [30]), sr('facultad', 0, [30]), sr('programa', 5, [10]), sr('programa', 6, [20])] };
+    igual(PR.verificarReconciliacion(ok, null).length, 0, 'coherente:');
+    ok.series[0].pronostico.ausentes.media = [40];
+    return igual(PR.verificarReconciliacion(ok, null).length, 1, 'incoherente:');
+  });
+  caso('Validacion del formato de la caja cifrada', function () {
+    igual(PR.validarCaja({ v: 1, kdf: 'PBKDF2', hash: 'SHA-256', iter: 600000,
+      salt: btoa('0123456789abcdef'), iv: btoa('0123456789ab'), ct: btoa('01234567890123456789') }).length, 0, 'caja valida:');
+    return cierto(PR.validarCaja({ v: 1, kdf: 'PBKDF2', hash: 'SHA-256', iter: 10, salt: '', iv: '', ct: '' }).length >= 3,
+      'deberia rechazar iteraciones bajas, sal e iv invalidos');
+  });
+
+  /* =================================================================== */
+  grupo('12b · Auditoria: metricas sin salidas reglamentarias e intervalos de ausentes esperados');
+
+  caso('Sin el bloque sin_exclusion_academica no se inventa nada (pendiente)', function () {
+    igual(PR.metricasSinExclusion({ metricas: [] }), null, 'sin bloque:');
+    return igual(PR.metricasSinExclusion({ sin_exclusion_academica: {} }), null, 'bloque vacio:');
+  });
+  caso('Lee el bloque con el mismo formato que metricas (lista con ic95)', function () {
+    var r = PR.metricasSinExclusion({ sin_exclusion_academica: { n: 100, prevalencia: 0.12,
+      metricas: [{ id: 'recall_20', valor: 0.46, ic95: [0.44, 0.48] }, { id: 'auc_roc', valor: 0.74, ic95: [0.73, 0.75] }] } });
+    igual(r.n, 100); igual(r.porId.recall_20.valor, 0.46);
+    return igual(r.porId.auc_roc.ic95[1], 0.75);
+  });
+  caso('Lee tambien el formato plano con sufijo _ic95', function () {
+    var r = PR.metricasSinExclusion({ sin_exclusion_academica: { recall_20: 0.5, recall_20_ic95: [0.4, 0.6] } });
+    return igual(r.porId.recall_20.ic95[0], 0.4);
+  });
+  caso('IC aproximado de ausentes esperados: varianza n·p·(1-p) por celda', function () {
+    var ra = { columnas: [] };
+    var filas = [{ n: 100, prob_media: 0.2, ausentes_esperados: 20 }, { n: 100, prob_media: 0.5, ausentes_esperados: 50 }];
+    var r = PR.icAusentesEsperados(ra, filas, false);
+    igual(r.metodo, 'aproximado');
+    cerca(r.media, 70, 1e-12, 'media:');
+    return cerca(r.ls - r.media, 1.959964 * Math.sqrt(16 + 25), 1e-9, 'semiancho:');
+  });
+  caso('Si el productor publica el intervalo, se usa ese', function () {
+    var r = PR.icAusentesEsperados({ total: { ausentes_esperados: 5912.2, ic95: [5800, 6020] } }, [], true);
+    igual(r.metodo, 'publicado');
+    return igual(r.li, 5800);
+  });
+  caso('Comparar las dos estimaciones: dentro del intervalo del 80 %', function () {
+    var c = PR.compararEstimaciones({ media: 5900, li: 5800, ls: 6000 }, { media: 6100, li80: 5200, ls80: 7200, li95: 4700, ls95: 7800 });
+    cierto(c.dentro80 && c.dentro95 && c.solapan, 'deberia coincidir');
+    var d = PR.compararEstimaciones({ media: 3000, li: 2900, ls: 3100 }, { media: 6100, li80: 5200, ls80: 7200, li95: 4700, ls95: 7800 });
+    return cierto(!d.dentro95, 'no deberia coincidir');
+  });
+
+  /* =================================================================== */
+  grupo('10 · Integracion contra los datos publicados');
+
+  function finaliza() {
+    var m = document.getElementById('marcador');
+    m.textContent = fallidas === 0
+      ? 'TODAS LAS PRUEBAS PASAN · ' + pasadas + ' casos'
+      : fallidas + ' PRUEBA(S) FALLAN de ' + (pasadas + fallidas);
+    m.style.background = fallidas === 0 ? '#006B4F' : '#D55E00';
+    document.title = (fallidas === 0 ? 'OK ' : 'FALLA ') + document.title;
+    // Para ejecucion automatizada (navegador sin interfaz): resumen en la consola.
+    if (window.console) {
+      var fallos = Array.prototype.map.call(document.querySelectorAll('.caso--fallo'), function (d) { return d.textContent; });
+      console.log('RESULTADO PRUEBAS: ' + m.textContent + (fallos.length ? ' || ' + fallos.join(' || ') : ''));
+    }
+  }
+
+  var base = null;
+  fetch('../datos/meta.json').then(function (r) {
+    if (!r.ok) throw new Error('no');
+    base = '../datos/'; return base;
+  }).catch(function () { base = '../datos-demo/'; return base; })
+  .then(function (b) {
+    return Promise.all(['meta.json', 'hechos.json'].map(function (a) {
+      return fetch(b + a).then(function (r) { return r.json(); });
+    }));
+  }).then(function (d) {
+    var meta = SAT.normalizaMeta(d[0]), hechos = d[1];
+    var e = { meta: meta, hechos: hechos, socio: {} };
+    e.idx = SAT.indexa(meta, hechos);
+    e.filtros = SAT.filtros.filtrosIniciales(meta);
+    e.filtros.p0 = 0; e.filtros.p1 = meta.periodos.length - 1;
+    e.filtros.fenomeno = 'ausentismo';
+    SAT.filtros.recalcularDerivados(e);
+
+    caso('Los datos cargan desde ' + base, function () {
+      cierto(meta.periodos.length > 0, 'deberia haber periodos');
+      return meta.periodos.length + ' periodos, ' + hechos.n.length + ' filas de hechos';
+    });
+
+    caso('Cada metodologia declara los estados que cuentan como evento', function () {
+      var sin = (meta.metodologias || []).filter(function (m) { return !m.estados_evento; });
+      return igual(sin.length, 0, 'metodologias sin estados_evento: ' +
+        sin.map(function (m) { return m.id; }).join(','));
+    });
+
+    var r = SAT.rollup(e, 'ninguna');
+    var ultimo = meta.periodos.length - 1;
+
+    caso('Prueba de humo del ultimo semestre (' + meta.periodos[ultimo] + ')', function () {
+      var num = r.num[0][ultimo], den = r.den[0][ultimo];
+      var t = SAT.tasaConCensura(num, den, r.cen[0][ultimo]);
+      cierto(den > 0, 'deberia haber base');
+      return 'ausentes ' + SAT.fmt.num(num) + ' / base ' + SAT.fmt.num(den) +
+        ' = ' + SAT.fmt.pct(t, den);
+    });
+
+    if (base.indexOf('datos-demo') < 0) {
+      caso('2025-02 · ausentismo ITM = 5.645 / 26.212 = 21,54 %', function () {
+        var ip = meta.periodos.indexOf('2025-02');
+        cierto(ip >= 0, 'deberia existir el periodo 2025-02');
+        igual(r.num[0][ip], 5645, 'ausentes:');
+        igual(r.den[0][ip], 26212, 'base:');
+        return cerca(SAT.tasa(r.num[0][ip], r.den[0][ip]), 21.54, 0.005);
+      });
+
+      caso('2020-01 · ausentismo ITM = 1.493 / 20.584 = 7,25 %', function () {
+        var ip = meta.periodos.indexOf('2020-01');
+        igual(r.num[0][ip], 1493, 'ausentes:');
+        igual(r.den[0][ip], 20584, 'base:');
+        return cerca(SAT.tasa(r.num[0][ip], r.den[0][ip]), 7.25, 0.005);
+      });
+
+      caso('Nivel 1 en 2025-02 ronda el 40,5 %', function () {
+        var i1 = SAT.filtros.indiceNivel1(meta);
+        var e2 = { meta: meta, hechos: hechos, socio: {}, idx: e.idx };
+        e2.filtros = SAT.filtros.filtrosIniciales(meta);
+        e2.filtros.fenomeno = 'ausentismo';
+        var ip = meta.periodos.indexOf('2025-02');
+        e2.filtros.p0 = ip; e2.filtros.p1 = ip; e2.filtros.niveles = [i1];
+        SAT.filtros.recalcularDerivados(e2);
+        var r2 = SAT.rollup(e2, 'ninguna');
+        var t = SAT.tasa(r2.num[0][ip], r2.den[0][ip]);
+        return cerca(t, 40.5, 0.3, 'tasa del nivel 1 (' + SAT.fmt.num(r2.num[0][ip]) + ' de ' +
+          SAT.fmt.num(r2.den[0][ip]) + '):');
+      });
+
+      caso('SPADIES deja sin confirmar los dos ultimos semestres', function () {
+        var e3 = { meta: meta, hechos: hechos, socio: {}, idx: e.idx };
+        e3.filtros = SAT.filtros.filtrosIniciales(meta);
+        e3.filtros.fenomeno = 'desercion'; e3.filtros.metodologia = 'spadies';
+        e3.filtros.p0 = 0; e3.filtros.p1 = ultimo;
+        SAT.filtros.recalcularDerivados(e3);
+        var r3 = SAT.rollup(e3, 'ninguna');
+        var t = SAT.tasaConCensura(r3.num[0][ultimo], r3.den[0][ultimo], r3.cen[0][ultimo]);
+        cierto(r3.cen[0][ultimo] > 0, 'deberia haber censurados en el ultimo periodo');
+        return igual(t, null, 'la tasa del ultimo periodo debe ser dato faltante:');
+      });
+
+      caso('Las tres metodologias dan cifras distintas con los mismos filtros', function () {
+        var vistos = {};
+        (meta.metodologias || []).forEach(function (m) {
+          var e4 = { meta: meta, hechos: hechos, socio: {}, idx: e.idx };
+          e4.filtros = SAT.filtros.filtrosIniciales(meta);
+          e4.filtros.p0 = 0; e4.filtros.p1 = ultimo;
+          e4.filtros.fenomeno = (m.estados_evento || []).indexOf('AUSENTE') >= 0 ? 'ausentismo' : 'desercion';
+          e4.filtros.metodologiaForzada = m.id;
+          SAT.filtros.recalcularDerivados(e4);
+          var r4 = SAT.rollup(e4, 'ninguna');
+          var num = 0, den = 0;
+          for (var p = 0; p <= ultimo; p++) { num += r4.num[0][p]; den += r4.den[0][p]; }
+          vistos[m.id] = SAT.fmt.pct(SAT.tasa(num, den), den);
+        });
+        var valores = Object.keys(vistos).map(function (k) { return vistos[k]; });
+        cierto(new Set(valores).size > 1, 'las tasas no deberian coincidir');
+        return Object.keys(vistos).map(function (k) { return k + ' = ' + vistos[k]; }).join(' · ');
+      });
+    }
+
+    caso('Ninguna categoria de facultad se llama «-1»', function () {
+      var rf = SAT.rollup(e, 'facultad');
+      var mal = rf.categorias.filter(function (c) { return String(c) === '-1'; });
+      return igual(mal.length, 0, 'categorias: ' + rf.categorias.join(' | '));
+    });
+
+    return pruebasPredictivas().then(finaliza);
+  }).catch(function (err) {
+    caso('Carga de los datos publicados', function () { throw new Error(String(err)); });
+    finaliza();
+  });
+
+  /* ===================================================================
+     13 · Integracion predictiva (asincrona): simulador, pronostico y descifrado.
+     Solo se usan los archivos publicados o los de demostracion (simulados).
+     =================================================================== */
+  function casoAsync(nombre, fn) {
+    return Promise.resolve().then(fn).then(function (d) { caso(nombre, function () { return d; }); },
+      function (e) { caso(nombre, function () { throw e; }); });
+  }
+
+  function pruebasPredictivas() {
+    grupo('13 · Integracion predictiva: casos del simulador, pronostico publicado y descifrado');
+    var PR = SAT.prediccion;
+    function primero(rutas) { return PR.traerPrimero(rutas.map(function (r) { return '../' + r; })); }
+    var caja = null, antesLocal = localStorage.length, antesSesion = sessionStorage.length;
+
+    return casoAsync('El simulador reproduce sus casos_prueba con error < 1e-6', function () {
+      return primero(['datos/modelo/simulador.json', 'datos-demo/modelo/simulador.json']).then(function (r) {
+        cierto(r, 'no hay simulador.json publicado');
+        var v = PR.verificarCasos(r.datos, 1e-6);
+        cierto(v.length >= 5, 'el contrato exige 5 casos de prueba y hay ' + v.length);
+        var mal = v.filter(function (x) { return !x.ok; });
+        cierto(!mal.length, mal.map(function (x) { return x.perfil + ': ' + x.obtenido + ' vs ' + x.esperado; }).join('; '));
+        var maxErr = v.reduce(function (a, x) { return Math.max(a, x.error); }, 0);
+        return v.length + ' casos · error maximo ' + maxErr.toExponential(2) + ' · ' + r.ruta.replace('../', '');
+      });
+    }).then(function () {
+      return casoAsync('Todas las series del pronostico tienen un abanico coherente', function () {
+        return primero(['datos/pronostico/pronosticos.json', 'datos-demo/pronostico/pronosticos.json']).then(function (r) {
+          cierto(r, 'no hay pronosticos.json publicado');
+          var nH = r.datos.horizonte.length, mal = [];
+          r.datos.series.forEach(function (s) {
+            var p = PR.verificarAbanico(s, nH);
+            if (p.length) mal.push(s.etiqueta + ': ' + p[0]);
+          });
+          cierto(!mal.length, mal.slice(0, 3).join(' | '));
+          return r.datos.series.length + ' series · ' + r.ruta.replace('../', '');
+        });
+      });
+    }).then(function () {
+      return casoAsync('Los pronosticos de programa suman la facultad y las facultades el total', function () {
+        return Promise.all([primero(['datos/pronostico/pronosticos.json', 'datos-demo/pronostico/pronosticos.json']),
+          primero(['datos/meta.json', 'datos-demo/meta.json'])]).then(function (r) {
+          var meta = SAT.normalizaMeta(r[1].datos);
+          var p = PR.verificarReconciliacion(r[0].datos, meta, 0.5);
+          cierto(!p.length, p.slice(0, 3).join(' | '));
+          return 'coherente (tolerancia de 0,5 ausentes por redondeo)';
+        });
+      });
+    }).then(function () {
+      return casoAsync('Descifrado: la contrasena de prueba abre la lista de demostracion', function () {
+        return PR.traer('../datos-demo/modelo/lista.cifrada.demo.json').then(function (c) {
+          caja = c;
+          return PR.descifrar(caja, 'prueba-sat-itm-2026');
+        }).then(function (lista) {
+          var filas = PR.filasLista(lista);
+          cierto(filas.length > 0, 'la lista deberia tener filas');
+          igual(lista.columnas.join(','), 'codigo,facultad,programa,modalidad,nivel,prob,semaforo,percentil,factores', 'columnas del contrato:');
+          var malos = filas.filter(function (o) { return !/^EST-[0-9]{6}$/.test(o.codigo); });
+          igual(malos.length, 0, 'codigos con formato distinto de EST-000000:');
+          return filas.length + ' filas · ' + caja.iter + ' iteraciones PBKDF2';
+        });
+      });
+    }).then(function () {
+      return casoAsync('Descifrado: una contrasena incorrecta se rechaza sin pistas', function () {
+        cierto(caja, 'no se pudo leer la caja de demostracion');
+        return PR.descifrar(caja, 'contrasena-incorrecta').then(function () {
+          throw new Error('no deberia abrir con una contrasena incorrecta');
+        }, function (e) {
+          if (e.codigo !== 'contrasena') throw e;
+          return igual(e.message, 'La contraseña no es correcta.');
+        });
+      });
+    }).then(function () {
+      return casoAsync('Descifrado: un byte alterado tambien se rechaza (autenticacion GCM)', function () {
+        cierto(caja, 'no se pudo leer la caja de demostracion');
+        var ct = PR.b64aBytes(caja.ct); ct[5] = ct[5] ^ 1;
+        var bin = ''; for (var i = 0; i < ct.length; i++) bin += String.fromCharCode(ct[i]);
+        var alterada = { v: caja.v, kdf: caja.kdf, hash: caja.hash, iter: caja.iter, salt: caja.salt, iv: caja.iv, ct: btoa(bin) };
+        return PR.descifrar(alterada, 'prueba-sat-itm-2026').then(function () {
+          throw new Error('no deberia abrir una caja alterada');
+        }, function (e) { if (e.codigo !== 'contrasena') throw e; return 'rechazada'; });
+      });
+    }).then(function () {
+      return casoAsync('La lista descifrada no se guarda en el almacenamiento del navegador', function () {
+        igual(localStorage.length, antesLocal, 'localStorage:');
+        return igual(sessionStorage.length, antesSesion, 'sessionStorage:');
+      });
+    });
+  }
+
+})();
+</script>
+</body>
+</html>

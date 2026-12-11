@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>SAT-ITM · Sistema de Alertas Tempranas</title>
+<meta name="description" content="Sistema de Alertas Tempranas del ausentismo y la deserción estudiantil del Instituto Tecnológico Metropolitano.">
+<meta name="theme-color" content="#0C215B">
+<link rel="icon" href="img/logo_itm_alt.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/estilos.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.1/echarts.min.js"
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+</head>
+<body>
+
+<!-- Iconos (trazo de 1,6 px, 16 x 16) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-info" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.2v3.8M8 5.1v.1" stroke-linecap="round"/></symbol>
+  <symbol id="i-descarga" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v8M4.8 7.6 8 10.8l3.2-3.2M3 13.5h10"/></symbol>
+  <symbol id="i-flecha" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></symbol>
+  <symbol id="i-candado" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-alerta" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 2.2 14.2 13H1.8z"/><path d="M8 6.5v3M8 11.2v.1" stroke-linecap="round"/></symbol>
+  <symbol id="i-chispa" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></symbol>
+  <symbol id="i-reinicio" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 8a5.2 5.2 0 1 0 1.6-3.8"/><path d="M2.6 2.6v2.8h2.8"/></symbol>
+  <symbol id="i-buscar" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></symbol>
+</svg>
+
+<a class="salto-contenido" href="#contenido">Saltar al contenido principal</a>
+
+<div class="franja" role="note"><b>Versión 1</b> · datos en proceso de validación</div>
+
+<header class="cabecera">
+  <a class="cabecera__marca" href="#/inicio" aria-label="SAT-ITM, ir al inicio">
+    <img class="cabecera__logo" src="img/logo_itm_blanco.png" alt="ITM" width="60" height="26">
+    <span class="cabecera__separador" aria-hidden="true"></span>
+    <span class="cabecera__producto"><b>SAT-ITM</b><span>Sistema de Alertas Tempranas</span></span>
+  </a>
+  <nav class="navegacion" aria-label="Secciones">
+    <ul>
+      <li><a href="#/inicio" data-ruta="inicio">Inicio</a></li>
+      <li><a href="#/explorar" data-ruta="explorar">Explorar</a></li>
+      <li><a href="#/pronosticos" data-ruta="pronosticos">Pronósticos</a></li>
+      <li><a href="#/riesgo" data-ruta="riesgo">Riesgo</a></li>
+      <li><a href="#/alertas" data-ruta="alertas">Alertas</a></li>
+      <li><a href="#/simulador" data-ruta="simulador">Simulador</a></li>
+      <li><a href="#/metodologia" data-ruta="metodologia">Metodología</a></li>
+    </ul>
+  </nav>
+  <div class="cabecera__derecha">
+    <span class="insignia" id="insignia-origen" role="status">Cargando…</span>
+  </div>
+</header>
+
+<!-- Barra de filtros: la construye js/filtros.js. Solo visible en Explorar y Riesgo. -->
+<div class="barra-filtros" id="barra-filtros" hidden aria-label="Filtros" role="region"></div>
+
+<!-- ===================== Carga ===================== -->
+<div class="carga" id="cargando" aria-busy="true" aria-label="Cargando datos">
+  <div class="esqueleto esqueleto--cifra" style="width:220px"></div>
+  <div class="esqueleto esqueleto--linea" style="width:420px;max-width:80%"></div>
+  <div class="rejilla rejilla--4" style="margin-top:24px">
+    <div class="esqueleto" style="height:148px"></div><div class="esqueleto" style="height:148px"></div>
+    <div class="esqueleto" style="height:148px"></div><div class="esqueleto" style="height:148px"></div>
+  </div>
+  <div class="rejilla rejilla--2-1">
+    <div class="esqueleto" style="height:300px"></div><div class="esqueleto" style="height:300px"></div>
+  </div>
+</div>
+
+<!-- ===================== Error ===================== -->
+<div class="error-carga" id="error" hidden role="alert">
+  <h2 id="error-titulo">No se pudieron cargar los datos</h2>
+  <p id="error-detalle"></p>
+  <p><b>Cómo servir la aplicación por HTTP.</b> Abra una consola en la carpeta
+     <code>App Descriptiva\app</code> y ejecute:</p>
+  <pre>python -m http.server 8000</pre>
+  <p>Después abra en el navegador <code>http://localhost:8000/</code>. En GitHub Pages esto no hace falta.</p>
+  <ol>
+    <li>Verifique que existe <code>datos/</code> o <code>datos-demo/</code> junto a <code>index.html</code>.</li>
+    <li>Verifique la conexión a internet: los gráficos (ECharts) y la fuente se cargan desde un CDN.</li>
+  </ol>
+</div>
+
+<main id="contenido" tabindex="-1" hidden>
+
+  <!-- ============================== INICIO ============================== -->
+  <section class="contenedor vista" id="vista-inicio" aria-labelledby="t-inicio" hidden>
+    <div class="vista__cabecera">
+      <div>
+        <div class="vista__titulo"><h1 id="t-inicio">Panorama institucional</h1></div>
+        <p class="vista__desc" id="inicio-desc">Ausentismo intersemestral del ITM: lo que pasó, lo que se espera y dónde está el riesgo hoy.</p>
+      </div>
+      <div class="vista__acciones"><a class="boton" href="#/explorar">Explorar los datos</a></div>
+    </div>
+    <div class="rejilla rejilla--4" id="inicio-kpis"></div>
+    <div class="rejilla rejilla--2" style="margin-top:16px">
+      <div class="tarjeta tarjeta--resaltada" id="inicio-hallazgo"></div>
+      <div class="tarjeta" id="inicio-pronostico"></div>
+    </div>
+    <div class="rejilla rejilla--2-1" style="margin-top:16px">
+      <div class="tarjeta" id="inicio-tendencia"></div>
+      <div class="tarjeta" id="inicio-riesgo"></div>
+    </div>
+  </section>
+
+  <!-- ============================== EXPLORAR ============================== -->
+  <section class="contenedor vista" id="vista-explorar" aria-labelledby="t-explorar" hidden>
+    <div class="vista__cabecera">
+      <div>
+        <div class="vista__titulo"><h1 id="t-explorar">Explorar</h1></div>
+        <p class="vista__desc">Series, comparaciones, distribuciones, cruces y flujos con los filtros de arriba. Cada cifra muestra su base.</p>
+      </div>
+    </div>
+    <div class="subnav">
+      <div class="segmentado" role="tablist" aria-label="Vistas de exploración" id="explorar-tabs">
+        <button role="tab" data-sub="resumen" aria-selected="true">Resumen</button>
+        <button role="tab" data-sub="tendencia" aria-selected="false">Tendencia</button>
+        <button role="tab" data-sub="comparacion" aria-selected="false">Comparación</button>
+        <button role="tab" data-sub="distribuciones" aria-selected="false">Distribuciones</button>
+        <button role="tab" data-sub="bivariado" aria-selected="false">Bivariado</button>
+        <button role="tab" data-sub="flujos" aria-selected="false">Flujos</button>
+        <button role="tab" data-sub="tablas" aria-selected="false">Tablas</button>
+      </div>
+    </div>
+
+    <div class="rejilla rejilla--4" id="indicadores" aria-label="Indicadores de la selección"></div>
+    <div class="avisos" id="aviso-n" style="margin-top:16px"></div>
+
+    <!-- Resumen -->
+    <div class="sub" id="sub-resumen" role="tabpanel">
+      <div class="avisos" id="hallazgo"></div>
+      <div class="avisos" id="aviso-anomalias"></div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Evolución semestral <span class="info" data-info="Barras: conteos del evento y del resto de la base, apilados. Línea: la tasa. Los semestres con casos sin confirmar se dibujan punteados."></span></h2>
+            <p class="tarjeta__sub" id="sub-g1"></p></div>
+          <div class="tarjeta__acciones">
+            <div class="segmentado" role="group" aria-label="Forma del gráfico">
+              <button type="button" data-g1="combo" aria-pressed="true">Combinado</button>
+              <button type="button" data-g1="paneles" aria-pressed="false">Dos paneles</button>
+            </div>
+            <button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-panorama-g1" data-nombre="sat-itm_evolucion"><svg><use href="#i-descarga"/></svg>PNG</button>
+          </div>
+        </div>
+        <div class="tarjeta__cuerpo">
+          <div class="grafico grafico--alto" id="g-panorama-g1"></div>
+          <div class="formula" id="formula-panorama-g1"></div>
+        </div>
+      </div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">La misma selección con cada metodología <span class="info" data-info="La tabla institucional y Permanencia dividen por los matriculados del mismo semestre; SPADIES exige dos semestres de ausencia y divide por los matriculados de dos semestres antes. Por eso las cifras no coinciden: miden cosas distintas."></span></h2>
+            <p class="tarjeta__sub">Las cifras difieren porque miden cosas distintas, no porque alguna esté mal.</p></div>
+          <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" id="csv-metodologias"><svg><use href="#i-descarga"/></svg>CSV</button></div>
+        </div>
+        <div class="tarjeta__cuerpo"><div id="comparar-metodologias"></div></div>
+      </div>
+      <div class="rejilla rejilla--1-2">
+        <div class="tarjeta">
+          <div class="tarjeta__cabecera">
+            <div><h2 class="tarjeta__titulo">Reparto de la base</h2><p class="tarjeta__sub">Toda la ventana seleccionada.</p></div>
+            <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-panorama-dona" data-nombre="sat-itm_reparto"><svg><use href="#i-descarga"/></svg>PNG</button></div>
+          </div>
+          <div class="tarjeta__cuerpo"><div class="grafico grafico--bajo" id="g-panorama-dona"></div></div>
+        </div>
+        <div class="tarjeta">
+          <div class="tarjeta__cabecera">
+            <div><h2 class="tarjeta__titulo">Tasa por nivel y semestre <span class="info" data-info="Mapa de calor: cada celda es la tasa de un nivel en un semestre. Celda vacía significa sin base, no cero."></span></h2><p class="tarjeta__sub">Permite seguir un nivel en el tiempo.</p></div>
+            <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-panorama-heatmap" data-nombre="sat-itm_nivel-semestre"><svg><use href="#i-descarga"/></svg>PNG</button></div>
+          </div>
+          <div class="tarjeta__cuerpo"><div class="grafico grafico--alto" id="g-panorama-heatmap"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tendencia -->
+    <div class="sub" id="sub-tendencia" role="tabpanel" hidden>
+      <div class="avisos" id="aviso-tendencia"></div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Serie semestral</h2><p class="tarjeta__sub" id="sub-tendencia-g"></p></div>
+          <div class="tarjeta__acciones">
+            <label class="solo-lectores" for="sel-agr-tendencia">Agrupar la serie por</label>
+            <select id="sel-agr-tendencia">
+              <option value="ninguna">Total</option>
+              <option value="facultad">Por facultad</option>
+              <option value="departamento">Por departamento</option>
+              <option value="modalidad">Por modalidad</option>
+              <option value="nivel">Por nivel</option>
+              <option value="nivel_formacion">Por nivel de formación</option>
+              <option value="programa">Por programa</option>
+            </select>
+            <div class="segmentado" role="group" aria-label="Forma del gráfico">
+              <button type="button" data-g1="combo" aria-pressed="true">Combinado</button>
+              <button type="button" data-g1="paneles" aria-pressed="false">Dos paneles</button>
+            </div>
+            <button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-tendencia-principal" data-nombre="sat-itm_tendencia"><svg><use href="#i-descarga"/></svg>PNG</button>
+          </div>
+        </div>
+        <div class="tarjeta__cuerpo">
+          <div class="grafico grafico--alto" id="g-tendencia-principal"></div>
+          <div class="formula" id="formula-tendencia"></div>
+        </div>
+      </div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Conteos absolutos <span class="info" data-info="La tasa puede bajar mientras el número de estudiantes afectados sube. Por eso se muestran las dos."></span></h2><p class="tarjeta__sub">Estudiantes con el evento por semestre.</p></div>
+          <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-tendencia-conteos" data-nombre="sat-itm_conteos"><svg><use href="#i-descarga"/></svg>PNG</button></div>
+        </div>
+        <div class="tarjeta__cuerpo"><div class="grafico" id="g-tendencia-conteos"></div></div>
+      </div>
+    </div>
+
+    <!-- Comparacion -->
+    <div class="sub" id="sub-comparacion" role="tabpanel" hidden>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Comparación ordenada</h2><p class="tarjeta__sub">Eje desde cero. En gris, categorías con menos de 30 observaciones.</p></div>
+          <div class="tarjeta__acciones">
+            <label class="solo-lectores" for="sel-agr-comparacion">Comparar por</label>
+            <select id="sel-agr-comparacion">
+              <option value="facultad">Por facultad</option>
+              <option value="departamento">Por departamento</option>
+              <option value="programa">Por programa</option>
+              <option value="modalidad">Por modalidad</option>
+              <option value="nivel">Por nivel</option>
+              <option value="nivel_formacion">Por nivel de formación</option>
+            </select>
+            <button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-comparacion-barras" data-nombre="sat-itm_comparacion"><svg><use href="#i-descarga"/></svg>PNG</button>
+          </div>
+        </div>
+        <div class="tarjeta__cuerpo">
+          <div class="grafico grafico--alto" id="g-comparacion-barras"></div>
+          <div class="formula" id="formula-comparacion"></div>
+        </div>
+      </div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Por nivel del estudiante</h2><p class="tarjeta__sub">Conteo y tasa, con su tabla y el denominador visible.</p></div>
+          <div class="tarjeta__acciones">
+            <button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-comparacion-nivel" data-nombre="sat-itm_por-nivel"><svg><use href="#i-descarga"/></svg>PNG</button>
+            <button class="boton boton--fantasma boton--pequeno" type="button" id="csv-niveles"><svg><use href="#i-descarga"/></svg>CSV</button>
+          </div>
+        </div>
+        <div class="tarjeta__cuerpo">
+          <div class="grafico" id="g-comparacion-nivel"></div>
+          <div id="tabla-niveles" style="margin-top:16px"></div>
+        </div>
+      </div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Categoría por semestre</h2><p class="tarjeta__sub">Hasta diez categorías y seis semestres, para que siga siendo legible.</p></div>
+          <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-comparacion-agrupadas" data-nombre="sat-itm_agrupadas"><svg><use href="#i-descarga"/></svg>PNG</button></div>
+        </div>
+        <div class="tarjeta__cuerpo"><div class="grafico grafico--alto" id="g-comparacion-agrupadas"></div></div>
+      </div>
+    </div>
+
+    <!-- Distribuciones -->
+    <div class="sub" id="sub-distribuciones" role="tabpanel" hidden>
+      <div class="avisos" id="aviso-distribuciones"></div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Distribución por estado del estudiante <span class="info" data-info="Diagramas de cajas construidos con los cinco números publicados (mínimo, cuartiles, mediana y máximo). No se publica ningún valor individual."></span></h2><p class="tarjeta__sub">Cajas con los cinco números publicados.</p></div>
+          <div class="tarjeta__acciones">
+            <label class="solo-lectores" for="sel-variable">Variable continua</label>
+            <select id="sel-variable"></select>
+            <button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-dist-cajas" data-nombre="sat-itm_cajas"><svg><use href="#i-descarga"/></svg>PNG</button>
+          </div>
+        </div>
+        <div class="tarjeta__cuerpo"><div class="grafico grafico--alto" id="g-dist-cajas"></div></div>
+      </div>
+      <div class="rejilla rejilla--2">
+        <div class="tarjeta">
+          <div class="tarjeta__cabecera">
+            <div><h2 class="tarjeta__titulo">Histograma comparado</h2><p class="tarjeta__sub">Porcentaje dentro de cada grupo: se compara la forma.</p></div>
+            <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-dist-hist" data-nombre="sat-itm_histograma"><svg><use href="#i-descarga"/></svg>PNG</button></div>
+          </div>
+          <div class="tarjeta__cuerpo"><div class="grafico" id="g-dist-hist"></div></div>
+        </div>
+        <div class="tarjeta">
+          <div class="tarjeta__cabecera">
+            <div><h2 class="tarjeta__titulo">Medidas descriptivas</h2><p class="tarjeta__sub">Media, desviación típica y cuantiles.</p></div>
+            <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" id="csv-numericas"><svg><use href="#i-descarga"/></svg>CSV</button></div>
+          </div>
+          <div class="tarjeta__cuerpo"><div id="tabla-numericas"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bivariado -->
+    <div class="sub" id="sub-bivariado" role="tabpanel" hidden>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Tabla de doble entrada <span class="info" data-info="Porcentajes por fila y por columna, ji cuadrado de independencia y V de Cramér. Asociación observada, no causal. Los filtros de programa, modalidad y nivel no aplican en los cubos socioeconómicos."></span></h2><p class="tarjeta__sub" id="chi-cuadrado"></p></div>
+          <div class="tarjeta__acciones">
+            <label class="solo-lectores" for="sel-dimension">Dimensión</label>
+            <select id="sel-dimension"></select>
+            <button class="boton boton--fantasma boton--pequeno" type="button" id="csv-bivariado"><svg><use href="#i-descarga"/></svg>CSV</button>
+          </div>
+        </div>
+        <div class="tarjeta__cuerpo"><div id="tabla-bivariada"></div></div>
+      </div>
+      <div class="rejilla rejilla--2">
+        <div class="tarjeta">
+          <div class="tarjeta__cabecera">
+            <div><h2 class="tarjeta__titulo">Mapa de calor</h2><p class="tarjeta__sub">Intensidad = tasa. Celda vacía = sin base, no cero.</p></div>
+            <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-bivariado-calor" data-nombre="sat-itm_bivariado-calor"><svg><use href="#i-descarga"/></svg>PNG</button></div>
+          </div>
+          <div class="tarjeta__cuerpo"><div class="grafico grafico--alto" id="g-bivariado-calor"></div></div>
+        </div>
+        <div class="tarjeta">
+          <div class="tarjeta__cabecera">
+            <div><h2 class="tarjeta__titulo">Tasa por categoría</h2><p class="tarjeta__sub">Ordenada, eje desde cero.</p></div>
+            <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-bivariado-barras" data-nombre="sat-itm_bivariado-barras"><svg><use href="#i-descarga"/></svg>PNG</button></div>
+          </div>
+          <div class="tarjeta__cuerpo"><div class="grafico grafico--alto" id="g-bivariado-barras"></div></div>
+        </div>
+      </div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Correlación entre variables continuas <span class="info" data-info="Pearson mide asociación lineal; Spearman, asociación monótona. Calculados sobre los microdatos en el procesamiento y combinados aquí con la transformación z de Fisher ponderada por n. Ninguno demuestra causalidad."></span></h2><p class="tarjeta__sub">Pearson y Spearman, ordenados por magnitud.</p></div>
+          <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" id="csv-correlaciones"><svg><use href="#i-descarga"/></svg>CSV</button></div>
+        </div>
+        <div class="tarjeta__cuerpo"><div id="tabla-correlaciones"></div></div>
+      </div>
+    </div>
+
+    <!-- Flujos -->
+    <div class="sub" id="sub-flujos" role="tabpanel" hidden>
+      <div class="avisos" id="aviso-flujos"></div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Transiciones entre semestres</h2><p class="tarjeta__sub">De dónde viene y a dónde va cada estado de un semestre al siguiente.</p></div>
+          <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" data-png="g-flujos" data-nombre="sat-itm_flujos"><svg><use href="#i-descarga"/></svg>PNG</button></div>
+        </div>
+        <div class="tarjeta__cuerpo"><div class="grafico grafico--muy-alto" id="g-flujos"></div></div>
+      </div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Transiciones en cifras</h2></div>
+          <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" id="csv-flujos"><svg><use href="#i-descarga"/></svg>CSV</button></div>
+        </div>
+        <div class="tarjeta__cuerpo"><div id="tabla-flujos"></div></div>
+      </div>
+    </div>
+
+    <!-- Tablas -->
+    <div class="sub" id="sub-tablas" role="tabpanel" hidden>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Por facultad</h2><p class="tarjeta__sub">Ordenada por tasa, con el denominador al lado del conteo.</p></div>
+          <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" id="csv-facultad"><svg><use href="#i-descarga"/></svg>CSV</button></div>
+        </div>
+        <div class="tarjeta__cuerpo"><div id="tabla-facultad"></div></div>
+      </div>
+      <div class="tarjeta">
+        <div class="tarjeta__cabecera">
+          <div><h2 class="tarjeta__titulo">Facultad y programa</h2><p class="tarjeta__sub">Cada bloque ordenado por tasa.</p></div>
+          <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" id="csv-jerarquica"><svg><use href="#i-descarga"/></svg>CSV</button></div>
+        </div>
+        <div class="tarjeta__cuerpo"><div id="tabla-jerarquica"></div></div>
+      </div>
+      <div class="rejilla rejilla--2">
+        <div class="tarjeta">
+          <div class="tarjeta__cabecera">
+            <div><h2 class="tarjeta__titulo">Por estado del estudiante</h2></div>
+            <div class="tarjeta__acciones"><button class="boton boton--fantasma boton--pequeno" type="button" id="csv-estados"><svg><use href="#i-descarga"/></svg>CSV</button></div>
+          </div>
+          <div class="tarjeta__cuerpo"><div id="tabla-estados"></div></div>
+        </div>
+        <div class="tarjeta">
+          <div class="tarjeta__cabecera">
+            <div><h2 class="tarjeta__titulo">Por dimensión</h2></div>
+            <div class="tarjeta__acciones">
+              <label class="solo-lectores" for="sel-dimension-tabla">Dimensión de la tabla</label>
+              <select id="sel-dimension-tabla"></select>
+              <button class="boton boton--fantasma boton--pequeno" type="button" id="csv-dimension"><svg><use href="#i-descarga"/></svg>CSV</button>
+            </div>
+          </div>
+          <div class="tarjeta__cuerpo"><div id="tabla-dimension"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== PRONOSTICOS ============================== -->
+  <section class="contenedor vista" id="vista-pronosticos" aria-labelledby="t-pronosticos" hidden>
+    <div class="vista__cabecera">
+      <div>
+        <div class="vista__titulo"><h1 id="t-pronosticos">Pronósticos</h1><span class="insignia" data-origen="pronostico" hidden></span></div>
+        <p class="vista__desc">Número y tasa de ausentes esperados en los próximos cuatro semestres, siempre con su intervalo.</p>
+      </div>
+    </div>
+    <div class="avisos" id="pronostico-avisos"></div>
+    <div id="pronostico-contenido"></div>
+  </section>
+
+  <!-- ============================== RIESGO ============================== -->
+  <section class="contenedor vista" id="vista-riesgo" aria-labelledby="t-riesgo" hidden>
+    <div class="vista__cabecera">
+      <div>
+        <div class="vista__titulo"><h1 id="t-riesgo">Riesgo de la cohorte actual</h1><span class="insignia" data-origen="modelo" hidden></span></div>
+        <p class="vista__desc" id="riesgo-desc">Riesgo estimado de no matricularse el próximo semestre, agregado por facultad, programa y nivel.</p>
+      </div>
+    </div>
+    <div class="avisos" id="riesgo-avisos"></div>
+    <div id="riesgo-contenido"></div>
+  </section>
+
+  <!-- ============================== ALERTAS ============================== -->
+  <section class="contenedor vista" id="vista-alertas" aria-labelledby="t-alertas" hidden>
+    <div class="vista__cabecera">
+      <div>
+        <div class="vista__titulo"><h1 id="t-alertas">Alertas individuales</h1><span class="insignia" data-origen="lista" hidden></span></div>
+        <p class="vista__desc">Lista protegida de estudiantes con mayor riesgo, identificados solo por un código interno.</p>
+      </div>
+      <div class="vista__acciones" id="alertas-acciones"></div>
+    </div>
+    <div id="alertas-contenido"></div>
+  </section>
+
+  <!-- ============================== SIMULADOR ============================== -->
+  <section class="contenedor vista" id="vista-simulador" aria-labelledby="t-simulador" hidden>
+    <div class="vista__cabecera">
+      <div>
+        <div class="vista__titulo"><h1 id="t-simulador">Simulador de riesgo</h1><span class="insignia" data-origen="modelo" hidden></span></div>
+        <p class="vista__desc">Explore cómo responde el modelo cuando cambian las características de un perfil.</p>
+      </div>
+      <div class="vista__acciones"><button class="boton" type="button" id="sim-reiniciar"><svg><use href="#i-reinicio"/></svg>Restablecer perfil</button></div>
+    </div>
+    <div class="aviso aviso--atencion" style="margin-bottom:16px"><span class="aviso__icono"><svg><use href="#i-alerta"/></svg></span>
+      <span><b>Es una simulación del modelo, no un efecto causal.</b> Muestra cómo cambia la predicción al mover una variable dejando fijas las demás. No indica qué pasaría con un estudiante real si se interviniera esa variable.</span></div>
+    <div id="simulador-contenido"></div>
+  </section>
+
+  <!-- ============================== METODOLOGIA ============================== -->
+  <section class="contenedor vista" id="vista-metodologia" aria-labelledby="t-metodologia" hidden>
+    <div class="vista__cabecera">
+      <div>
+        <div class="vista__titulo"><h1 id="t-metodologia">Metodología</h1></div>
+        <p class="vista__desc">Definiciones, criterios de cálculo, ficha del modelo, método de pronóstico y limitaciones de esta versión.</p>
+      </div>
+    </div>
+    <div id="metodologia-contenido"></div>
+  </section>
+
+</main>
+
+<footer class="pie" id="pie" hidden>
+  <div class="pie__interior">
+    <div>
+      <b>Protección de datos.</b> Los grupos con menos de <span id="pie-umbral">5</span> estudiantes no se
+      desglosan; siguen contando en los totales. El sitio solo publica agregados; la única lista individual
+      está cifrada y usa códigos internos, nunca documentos. Toda asociación mostrada es observada, no causal.
+    </div>
+    <div>
+      <b>Datos:</b> versión <span id="pie-version">—</span><br>
+      <b>Origen:</b> <span id="pie-origen">—</span>
+    </div>
+  </div>
+</footer>
+<div class="autoria" role="contentinfo" style="text-align:center;font-size:12.5px;line-height:1.5;color:#475569;padding:14px 16px 18px;border-top:1px solid #E2E8F0;background:#F8FAFC"><b style="color:#0C215B">Autoría.</b> Análisis estadístico, modelos de inteligencia artificial y desarrollo de la aplicación: <b>Marvin Luis Jiménez Narváez</b>, Docente Ocasional, Facultad de Ciencias Exactas y Aplicadas, Instituto Tecnológico Metropolitano.</div>
+
+<script src="js/datos.js"></script>
+<script src="js/tema.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/filtros.js"></script>
+<script src="js/graficos.js"></script>
+<script src="js/tablas.js"></script>
+<script src="js/prediccion.js"></script>
+<script src="js/explorar.js"></script>
+<script src="js/predictivas.js"></script>
+<script src="js/inicio.js"></script>
+<script src="js/metodologia.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
